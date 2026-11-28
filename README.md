@@ -7,9 +7,10 @@ This is an isolated deployment based on the top-level C++ logger and
 v0.3/
   main.cpp                   radar serial logger
   python/plot_hail_speed.py  rolling-window plotter and scheduler
-  web/server.py              local plot and CSV browser
-  Dockerfile                 multi-stage image for both services
-  docker-compose.yml         radar and independent plotter
+  python/radar_filters.py    shared plot and live-view filters
+  web/                       local browser and live chart
+  Dockerfile                 multi-stage image for all services
+  docker-compose.yml         radar, plotter and web
   data/csv/                  daily raw speed and range CSVs (UTC)
   data/plots/                timestamped 30-minute PNGs (UTC)
 ```
@@ -20,7 +21,12 @@ The Pi's NetworkManager profile `hail-radar-hotspot` starts the WPA2 hotspot
 `Hail-Radar` at boot and uses `10.42.0.1` on `wlan0`. Connect the phone to
 that network and visit **http://10.42.0.1:8080/**. Android may warn that this
 network has no internet; choose to stay connected. The page shows the latest
-plot and links to archived plots and raw CSV downloads. Reload for updates.
+plot and links to archived plots and raw CSV downloads. Reload for archived
+plot updates. **Live radar** shows a rolling 30-minute scatter chart that
+refreshes every five seconds, without internet access. Colours approximate
+signal magnitude; the saved PNG has the detailed plot and GPS/temperature
+annotations. An empty live chart does not confirm that the radar is connected;
+failed updates are marked stale. Live and archived plots use the same filters.
 
 On the Pi, a privileged user can retrieve the hotspot password with:
 

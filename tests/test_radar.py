@@ -11,10 +11,12 @@ import tempfile
 import time
 import threading
 import unittest
+import sys
 
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "python"))
 spec = importlib.util.spec_from_file_location("plot_hail_speed", ROOT / "python/plot_hail_speed.py")
 plot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plot)

@@ -9,8 +9,10 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from live_data import LiveData
 
 PLOT_NAME = re.compile(r"hail_speed_\d{8}T\d{6}Z\.png")
 CSV_NAME = re.compile(r"\d{4}-\d{2}-\d{2}_hail_(?:speed|range)\.csv")
@@ -38,6 +40,7 @@ def radar_request(control_dir, request):
 
 def make_handler(plot_dir, csv_dir, control_dir=Path("/data/control")):
     csrf_token = secrets.token_urlsafe(32)
+    live_data = LiveData(csv_dir)
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -118,6 +121,51 @@ small {{ display: block; margin: .3rem 0; }} button {{ margin: .6rem .5rem .6rem
 
         def respond(self, head_only):
             path = unquote(urlsplit(self.path).path)
+            if path == "/api/live":
+                try:
+                    body = json.dumps(live_data.window(time.time()), allow_nan=False,
+                                      separators=(",", ":")).encode("utf-8")
+                except (OSError, ValueError) as exc:
+                    self.log_error("Cannot read live data: %s", exc)
+                    self.send_error(500, "Cannot read live radar data")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                if not head_only:
+                    self.wfile.write(body)
+                return
+            if path == "/live.js":
+                try:
+                    body = Path(__file__).with_name("live.js").read_bytes()
+                except OSError as exc:
+                    self.log_error("Cannot read live chart script: %s", exc)
+                    self.send_error(500, "Cannot load live chart")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                if not head_only:
+                    self.wfile.write(body)
+                return
+            if path == "/live":
+                body = """<h1>Live radar</h1><p><a href="/">← Back to plots</a></p>
+<p>Last 30 minutes; updates every five seconds. Times are UTC.</p>
+<p id="live-status" role="status">Connecting to live data…</p>
+<canvas id="live-chart" style="width:100%;height:420px;display:block"
+aria-label="Live radar speed scatter plot"></canvas>
+<p>Rain: cyan to magenta. Hail: purple to yellow. Brighter colours indicate stronger radar magnitude.</p>
+<p>The live scatter uses the archived plot’s speed and magnitude filters. No detections may mean no objects were detected; it does not confirm the radar is connected. The detailed PNG remains saved every ten minutes.</p>
+<noscript>JavaScript must be enabled to show the live chart.</noscript>
+<script src="/live.js" defer></script>"""
+                self.page("Live radar", body, head_only=head_only)
+                return
             if path == "/settings":
                 try:
                     result = radar_request(control_dir, {"action": "get"})
@@ -199,7 +247,7 @@ small {{ display: block; margin: .3rem 0; }} button {{ margin: .6rem .5rem .6rem
                         for name in names
                     )
 
-                body = f"""<h1>Hail Radar</h1><p><a href="/settings">Radar settings</a></p>
+                body = f"""<h1>Hail Radar</h1><p><a href="/live">Live radar</a> | <a href="/settings">Radar settings</a></p>
 <p>Latest 30-minute plot. Times and filenames are UTC.</p>
 {latest}
 <details><summary>Archived plots ({len(plots)})</summary><ul>{links(plots, "plots")}</ul></details>

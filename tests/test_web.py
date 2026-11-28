@@ -1,4 +1,6 @@
 import importlib.util
+import json
+from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 import tempfile
@@ -9,11 +11,70 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from unittest import mock
 import re
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "web"))
 spec = importlib.util.spec_from_file_location("radar_web", ROOT / "web/server.py")
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
+
+
+class LiveDataTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.end = datetime(2026, 3, 8, 0, 10, tzinfo=timezone.utc).timestamp()
+        self.reader = web.LiveData(self.root)
+
+    def test_midnight_filters_partial_rows_and_append(self):
+        start = self.end - 1800
+        yesterday = self.root / "2026-03-07_hail_speed.csv"
+        today = self.root / "2026-03-08_hail_speed.csv"
+        yesterday.write_text(f"Time,Unit,Magnitude,Speed\n{start - 1},mps,8,2\n{start},mps,8,2\n")
+        today.write_text(
+            f"{self.end - 10},mps,65,25\n{self.end},mps,8,12\n"
+            f"{self.end - 2},mph,8,2\n{self.end - 2},mps,4,2\n"
+            f"{self.end - 2},mps,8,-2\nbad,row\n{self.end - 1},mps,8,"
+        )
+        self.assertEqual(self.reader.window(self.end)["points"],
+                         [[start, 2, 8], [self.end - 10, 25, 65]])
+        with today.open("a") as stream:
+            stream.write("12\n")
+        self.assertEqual(self.reader.window(self.end)["points"],
+                         [[start, 2, 8], [self.end - 10, 25, 65], [self.end - 1, 12, 8]])
+        self.assertEqual(self.reader.window(self.end + 1)["points"],
+                         [[self.end - 10, 25, 65], [self.end - 1, 12, 8], [self.end, 12, 8]])
+
+    def test_truncation_replacement_and_backward_clock(self):
+        today = self.root / "2026-03-08_hail_speed.csv"
+        today.write_text(f"{self.end - 100},mps,8,12\n")
+        self.assertEqual(len(self.reader.window(self.end)["points"]), 1)
+        today.write_text("")
+        self.assertEqual(self.reader.window(self.end)["points"], [])
+        today.write_text(f"{self.end - 120},mps,9,13\n")
+        self.assertEqual(self.reader.window(self.end)["points"], [[self.end - 120, 13, 9]])
+        replacement = self.root / "replacement"
+        replacement.write_text(f"{self.end - 200},mps,10,14\n")
+        replacement.replace(today)
+        self.assertEqual(self.reader.window(self.end)["points"], [[self.end - 200, 14, 10]])
+        self.reader.window(self.end + 1800)
+        self.assertEqual(self.reader.window(self.end)["points"], [[self.end - 200, 14, 10]])
+
+    def test_empty_and_read_errors_reset_cache(self):
+        self.assertEqual(self.reader.window(self.end)["points"], [])
+        today = self.root / "2026-03-08_hail_speed.csv"
+        today.write_text("x" * 65537)
+        with self.assertRaises(ValueError):
+            self.reader.window(self.end)
+        today.write_text(f"{self.end - 1},mps,8,12\n")
+        self.assertEqual(self.reader.window(self.end)["points"], [[self.end - 1, 12, 8]])
+        today.unlink()
+        self.root.rmdir()
+        with self.assertRaises(FileNotFoundError):
+            self.reader.window(self.end)
 
 
 class WebTests(unittest.TestCase):
@@ -89,6 +150,24 @@ class WebTests(unittest.TestCase):
                 urlopen(Request(self.base + "/settings", data=urlencode(
                     {"token": "wrong", "action": "reset"}).encode()))
             self.assertEqual(error.exception.code, 403)
+
+    def test_live_routes_and_failure(self):
+        now = datetime(2026, 3, 8, 0, 10, tzinfo=timezone.utc).timestamp()
+        (self.csvs / "2026-03-08_hail_speed.csv").write_text(f"{now - 1},mps,8,12\n")
+        with urlopen(self.base + "/") as response:
+            self.assertIn('href="/live"', response.read().decode())
+        with urlopen(self.base + "/live") as response:
+            self.assertIn('src="/live.js"', response.read().decode())
+        with urlopen(self.base + "/live.js") as response:
+            self.assertIn(b'fetch("/api/live"', response.read())
+        with mock.patch.object(web.time, "time", return_value=now):
+            with urlopen(self.base + "/api/live") as response:
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertEqual(json.load(response)["points"], [[now - 1, 12, 8]])
+            (self.csvs / "2026-03-08_hail_speed.csv").write_text("x" * 65537)
+            with self.assertRaises(HTTPError) as error:
+                urlopen(self.base + "/api/live")
+            self.assertEqual(error.exception.code, 500)
 
 
 if __name__ == "__main__":

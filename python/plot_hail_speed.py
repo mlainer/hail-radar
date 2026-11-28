@@ -15,14 +15,9 @@ import pandas as pd
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 from scipy.stats import gengamma
-
-# ---------------------------------------------------------------------------
-# Physical / instrument valid-range thresholds
-# ---------------------------------------------------------------------------
-SPEED_MIN_VALID =  0.5   # m/s  – discard near-zero noise
-SPEED_MAX_VALID = 25.0   # m/s  – upper physical limit for hail terminal vel.
-MAG_MIN_VALID   =  5.0   # arbitrary units – minimum meaningful magnitude
-MAG_MAX_VALID   = 65.0   # arbitrary units – upper limit
+from radar_filters import (
+    MAG_MAX_VALID, MAG_MIN_VALID, SPEED_MAX_VALID, SPEED_MIN_VALID, SPLIT_VELOCITY,
+)
 
 # Colour scale limits
 MAG_CBAR_VMIN   =  5.0
@@ -31,9 +26,6 @@ MAG_CBAR_VMAX   = 40.0
 # Axis display limits (shared across all plots)
 SPEED_YLIM = (0, 22)
 MAG_CBAR_LIM = (MAG_CBAR_VMIN, MAG_CBAR_VMAX)
-
-# Velocity threshold separating rain (below) from hail (above)
-SPLIT_VELOCITY = 10.0   # m/s
 
 RAIN_CMAP = "cool"        # cyan → magenta – visible on white background
 HAIL_CMAP = "plasma"
