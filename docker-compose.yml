@@ -12,6 +12,7 @@ services:
       - "${RADAR_DEVICE:-/dev/serial0}:/dev/serial0"
     volumes:
       - ./data/csv:/data/csv
+      - ./data/control:/data/control
 
   plotter:
     image: hail-radar-v03
@@ -44,3 +45,4 @@ services:
     volumes:
       - ./data/csv:/data/csv:ro
       - ./data/plots:/data/plots:ro
+      - ./data/control:/data/control

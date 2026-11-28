@@ -1,12 +1,15 @@
 import csv
 import importlib.util
+import json
 import os
 from pathlib import Path
 import pty
 import select
+import socket
 import subprocess
 import tempfile
 import time
+import threading
 import unittest
 
 import pandas as pd
@@ -100,31 +103,111 @@ class PlotTests(unittest.TestCase):
 
 
 class LoggerTests(unittest.TestCase):
-    def test_restarts_append_with_single_header(self):
-        binary = os.environ.get("RADAR_BINARY", "/usr/local/bin/hail-radar")
-        with tempfile.TemporaryDirectory() as temp:
-            for _ in range(2):
-                master, slave = pty.openpty()
-                env = dict(os.environ, SERIAL_PORT=os.ttyname(slave), CSV_DIR=temp)
-                proc = subprocess.Popen([binary], env=env, stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.PIPE)
+    @staticmethod
+    def control(path, request):
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(30)
+            client.connect(str(path))
+            client.sendall(json.dumps(request).encode() + b"\n")
+            with client.makefile("rb") as stream:
+                return json.loads(stream.readline())
+
+    def start_logger(self, root):
+        master, slave = pty.openpty()
+        env = dict(os.environ, SERIAL_PORT=os.ttyname(slave), CSV_DIR=str(root), CONTROL_DIR=str(root))
+        proc = subprocess.Popen([os.environ.get("RADAR_BINARY", "/usr/local/bin/hail-radar")],
+                                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        stop = threading.Event()
+        drop = set()
+
+        def emulate():
+            buf = b""
+            while not stop.is_set():
+                if not select.select([master], [], [], 0.1)[0]:
+                    continue
                 try:
-                    received = b""
-                    deadline = time.monotonic() + 10
-                    while b"A!\n" not in received and time.monotonic() < deadline:
-                        if select.select([master], [], [], 0.2)[0]:
-                            received += os.read(master, 4096)
-                    self.assertIn(b"A!\n", received)
-                    time.sleep(0.3)
+                    buf += os.read(master, 4096)
+                except OSError:
+                    return
+                while b"\n" in buf:
+                    raw, buf = buf.split(b"\n", 1)
+                    command = raw.decode(errors="replace").strip()
+                    if command in drop:
+                        drop.remove(command)
+                        continue
+                    reply = None
+                    if command in {"SI", "SV", "S1", "S2", "SL", "SC"}:
+                        reply = {"DopplerSampleRateHz": {"SI": 1000, "SV": 5000, "S1": 10000,
+                                                        "S2": 20000, "SL": 50000, "SC": 100000}[command]}
+                    elif command in {"PX", "P3", "P7"}:
+                        reply = {"Power": "Max"} if command == "PX" else {"PowerReduction": int(command[1:])}
+                    elif command.startswith("M>"):
+                        reply = {"SpeedMagnitudeMin": int(command[2:])}
+                    elif command.startswith("M<"):
+                        value = int(command[2:])
+                        reply = {"SpeedMagnitudeMax": value if value else "No Maximum Speed Magnitude"}
+                    elif command.startswith("m>"):
+                        reply = {"RangeMagnitudeMin": int(command[2:])}
+                    elif command.startswith("m<"):
+                        value = int(command[2:])
+                        reply = {"RangeMagnitudeMax": value if value else "No Maximum Range Magnitude"}
+                    elif command in {"W0", "WI", "WV", "WX", "WL", "WC", "WD", "WM"}:
+                        reply = {"WaitTime": {"W0": 0, "WI": 1, "WV": 5, "WX": 10, "WL": 50,
+                                              "WC": 100, "WD": 500, "WM": 1000}[command]}
+                    elif command.startswith("R>"):
+                        reply = {"RequiredMinSpeed": float(command[2:])}
+                    elif command.startswith("R<"):
+                        value = float(command[2:])
+                        reply = {"RequiredMaxSpeed": value if value else "No Maximum Speed"}
+                    elif command.startswith("r>"):
+                        reply = {"RequiredMinRange": float(command[2:])}
+                    elif command.startswith("r<"):
+                        value = float(command[2:])
+                        reply = {"RequiredMaxRange": value if value else "No Maximum Range"}
+                    elif command in {"R+", "R-", "R|"}:
+                        reply = {"RequiredDirection": {"R+": "Towards Only", "R-": "Away Only", "R|": "Either"}[command]}
+                    if reply:
+                        os.write(master, json.dumps(reply).encode() + b"\n")
+
+        thread = threading.Thread(target=emulate)
+        thread.start()
+
+        def cleanup():
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=5)
+            stop.set()
+            thread.join(timeout=5)
+            proc.stderr.close()
+            os.close(master)
+            os.close(slave)
+            (root / "radar.sock").unlink(missing_ok=True)
+
+        self.addCleanup(cleanup)
+        path = root / "radar.sock"
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not path.exists():
+            if proc.poll() is not None:
+                self.fail(f"logger exited: {proc.stderr.read().decode()}")
+            time.sleep(0.05)
+        self.assertTrue(path.exists(), "logger did not start control socket")
+        return proc, master, path, drop
+
+    def test_restarts_append_with_single_header(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for iteration in range(2):
+                proc, master, path, drop = self.start_logger(root)
+                try:
                     os.write(master, b'{"time":"1772928000","unit":"mps","magnitude":"8","speed":"12"}\n'
                                      b'{"time":"1772928000","unit":"m","range":"4"}\n'
                                      b'{"time":"1772928000","unit":"m","range":["2.394","6.476",10.548]}\n')
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline:
-                        speed = list(Path(temp).glob("*_hail_speed.csv"))
-                        ranges = list(Path(temp).glob("*_hail_range.csv"))
-                        if (speed and ranges and len(speed[0].read_text().splitlines()) >= _ + 2
-                                and len(ranges[0].read_text().splitlines()) >= 1 + 4 * (_ + 1)):
+                        speed = list(root.glob("*_hail_speed.csv"))
+                        ranges = list(root.glob("*_hail_range.csv"))
+                        if (speed and ranges and len(speed[0].read_text().splitlines()) >= iteration + 2
+                                and len(ranges[0].read_text().splitlines()) >= 1 + 4 * (iteration + 1)):
                             break
                         time.sleep(0.05)
                     else:
@@ -132,9 +215,7 @@ class LoggerTests(unittest.TestCase):
                 finally:
                     proc.terminate()
                     proc.wait(timeout=5)
-                    proc.stderr.close()
-                    os.close(master)
-                    os.close(slave)
+                    self.doCleanups()
             for path in Path(temp).glob("*.csv"):
                 with path.open(newline="") as stream:
                     rows = list(csv.reader(stream))
@@ -145,6 +226,47 @@ class LoggerTests(unittest.TestCase):
                 else:
                     self.assertEqual(len(rows), 3)
 
+    def test_settings_apply_restart_reset_and_failed_confirmation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            proc, _, path, drop = self.start_logger(root)
+            initial = self.control(path, {"action": "get"})
+            updated = dict(initial["settings"], min_speed=2.0, min_range=2.0, speed_magnitude=10,
+                           max_speed=15.0, max_range=40.0, speed_magnitude_max=30, range_magnitude_max=35,
+                           direction="both", power="mid", sample_rate=50000, report_delay=50)
+            self.assertTrue(self.control(path, {"action": "apply", "settings": updated})["ok"])
+            self.assertEqual(json.loads((root / "settings.json").read_text()), updated)
+            invalid = dict(updated, min_speed=1000)
+            self.assertFalse(self.control(path, {"action": "apply", "settings": invalid})["ok"])
+            invalid = dict(updated, min_speed=16)
+            self.assertFalse(self.control(path, {"action": "apply", "settings": invalid})["ok"])
+            drop.add("M>11")
+            failed = self.control(path, {"action": "apply", "settings": dict(updated, speed_magnitude=11)})
+            self.assertFalse(failed["ok"])
+            self.assertEqual(self.control(path, {"action": "get"})["settings"], updated)
+            proc.terminate()
+            proc.wait(timeout=5)
+            self.doCleanups()
+            _, _, path, _ = self.start_logger(root)
+            self.assertEqual(self.control(path, {"action": "get"})["settings"], updated)
+            self.assertTrue(self.control(path, {"action": "reset"})["ok"])
+            self.assertEqual(self.control(path, {"action": "get"})["settings"], initial["defaults"])
+            self.doCleanups()
+
+    def test_existing_settings_are_migrated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            legacy = {"sample_rate": 20000, "speed_magnitude": 8, "range_magnitude": 8,
+                      "min_speed": 2.0, "min_range": 1.0, "direction": "inbound", "report_delay": 100}
+            (root / "settings.json").write_text(json.dumps(legacy))
+            _, _, path, _ = self.start_logger(root)
+            settings = self.control(path, {"action": "get"})["settings"]
+            self.assertEqual(settings["min_speed"], 2.0)
+            self.assertEqual(settings["power"], "max")
+            self.assertEqual(settings["max_speed"], 0)
+            self.assertEqual(settings["speed_magnitude_max"], 0)
+            self.assertEqual(json.loads((root / "settings.json").read_text()), settings)
+            self.doCleanups()
 
 if __name__ == "__main__":
     unittest.main()

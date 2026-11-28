@@ -5,7 +5,10 @@ import tempfile
 import threading
 import unittest
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from unittest import mock
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("radar_web", ROOT / "web/server.py")
@@ -61,6 +64,31 @@ class WebTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as error:
                 urlopen(self.base + path)
             self.assertEqual(error.exception.code, 404)
+
+    def test_settings_form_and_reset(self):
+        settings = {"sample_rate": 20000, "power": "max", "speed_magnitude": 8, "range_magnitude": 8,
+                    "speed_magnitude_max": 0, "range_magnitude_max": 0,
+                    "min_speed": 1.0, "max_speed": 0.0, "min_range": 1.0, "max_range": 0.0, "direction": "inbound",
+                    "report_delay": 100}
+        with mock.patch.object(web, "radar_request",
+                               side_effect=lambda path, request: {"ok": True, "settings": settings}) as radar:
+            with urlopen(self.base + "/settings") as response:
+                page = response.read().decode()
+            self.assertIn("Minimum speed magnitude", page)
+            token = re.search(r'name="token" value="([^"]+)"', page).group(1)
+            data = urlencode({"token": token, "action": "reset"}).encode()
+            with urlopen(Request(self.base + "/settings", data=data)) as response:
+                self.assertIn("Settings confirmed", response.read().decode())
+            self.assertTrue(any(call.args[1] == {"action": "reset"} for call in radar.call_args_list))
+            form = dict(settings, token=token, action="apply")
+            with urlopen(Request(self.base + "/settings", data=urlencode(form).encode())) as response:
+                self.assertIn("Settings confirmed", response.read().decode())
+            self.assertTrue(any(call.args[1] == {"action": "apply", "settings": settings}
+                                for call in radar.call_args_list))
+            with self.assertRaises(HTTPError) as error:
+                urlopen(Request(self.base + "/settings", data=urlencode(
+                    {"token": "wrong", "action": "reset"}).encode()))
+            self.assertEqual(error.exception.code, 403)
 
 
 if __name__ == "__main__":

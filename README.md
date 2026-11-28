@@ -36,6 +36,29 @@ the hotspot connection, not access from Ethernet or other networks. A
 NetworkManager shared connection may also provide hotspot clients access to
 an available upstream network.
 
+The **Radar settings** page changes sample rate, transmit power, speed and range magnitude
+thresholds, minimum and maximum speed and range, direction, and report delay. Each field
+has an explanation and supported values. The logger owns the serial port and
+requires the radar to confirm each change before saving it in
+`data/control/settings.json`. On failure it tries to restore the previous
+settings; if restoration cannot be confirmed, the logger restarts. The page
+reports failures rather than claiming success.
+
+The saved settings are reapplied by the logger after restart or power-on.
+**Restore hail defaults** restores this application's original settings,
+not the radar's factory defaults. The sensor's `A!` flash-save command is not
+sent automatically; settings persist on the Pi, not necessarily in the
+sensor's flash. Keep the `data/control` directory when backing up the
+deployment. The logger and web container share it for a private Unix socket;
+do not manually run multiple loggers against the same UART or control folder.
+
+As with plots, anyone who can reach the unauthenticated web page can change
+radar settings. Only use trusted networks. The plotter has separate validity
+filters: it discards speed below 0.5 or above 25 m/s, magnitude below 5 or
+above 65, and negative speed values. Changing radar filters does not change
+those plot filters. The current controls assume a range-capable OPS243
+variant; firmware that does not confirm a command will reject the change.
+
 The Pi has one Wi-Fi interface: while the hotspot is active it cannot use
 that interface for its normal Wi-Fi connection. To return to home Wi-Fi:
 
