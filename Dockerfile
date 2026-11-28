@@ -12,5 +12,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /build/hail-radar /usr/local/bin/hail-radar
 COPY python/plot_hail_speed.py /app/plot_hail_speed.py
+COPY web/server.py /app/server.py
 ENV MPLBACKEND=Agg PYTHONUNBUFFERED=1
 CMD ["hail-radar"]

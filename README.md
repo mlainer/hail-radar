@@ -7,11 +7,52 @@ This is an isolated deployment based on the top-level C++ logger and
 v0.3/
   main.cpp                   radar serial logger
   python/plot_hail_speed.py  rolling-window plotter and scheduler
+  web/server.py              local plot and CSV browser
   Dockerfile                 multi-stage image for both services
   docker-compose.yml         radar and independent plotter
   data/csv/                  daily raw speed and range CSVs (UTC)
   data/plots/                timestamped 30-minute PNGs (UTC)
 ```
+
+## Field Wi-Fi and local browser
+
+The Pi's NetworkManager profile `hail-radar-hotspot` starts the WPA2 hotspot
+`Hail-Radar` at boot and uses `10.42.0.1` on `wlan0`. Connect the phone to
+that network and visit **http://10.42.0.1:8080/**. Android may warn that this
+network has no internet; choose to stay connected. The page shows the latest
+plot and links to archived plots and raw CSV downloads. Reload for updates.
+
+On the Pi, a privileged user can retrieve the hotspot password with:
+
+```sh
+sudo nmcli --show-secrets --get-values 802-11-wireless-security.psk connection show hail-radar-hotspot
+```
+
+The web page is also accessible on other Pi network interfaces at
+`http://<pi-address>:8080/`. **It has no separate login and uses unencrypted
+HTTP**: anyone who can reach that port can read the plots (including GPS
+coordinates) and CSVs. Use it only on trusted networks; Wi-Fi WPA2 protects
+the hotspot connection, not access from Ethernet or other networks. A
+NetworkManager shared connection may also provide hotspot clients access to
+an available upstream network.
+
+The Pi has one Wi-Fi interface: while the hotspot is active it cannot use
+that interface for its normal Wi-Fi connection. To return to home Wi-Fi:
+
+```sh
+sudo nmcli connection modify hail-radar-hotspot connection.autoconnect no
+sudo nmcli connection up 'netplan-wlan0-@home'
+```
+
+To re-enable the hotspot now and at boot:
+
+```sh
+sudo nmcli connection modify hail-radar-hotspot connection.autoconnect yes
+sudo nmcli connection up hail-radar-hotspot
+```
+
+Those commands change the active Wi-Fi connection and can interrupt remote
+access. Keep an Ethernet or local console connection available.
 
 ## Deployment
 

@@ -28,3 +28,19 @@ services:
       - ./data/plots:/data/plots
       - /home/pi/temperature/data:/sources/temperature:ro
       - /home/pi/gps/data:/sources/gps:ro
+
+  web:
+    image: hail-radar-v03
+    build: .
+    restart: unless-stopped
+    command: ["python3", "/app/server.py"]
+    ports:
+      - "8080:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ./data/csv:/data/csv:ro
+      - ./data/plots:/data/plots:ro
