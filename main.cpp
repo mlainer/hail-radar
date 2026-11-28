@@ -164,8 +164,6 @@ int main() {
                     std::string unit = json_message.value("unit", "");
                     std::string magnitude = json_message.value("magnitude", "");
                     std::string speed = json_message.value("speed", "");
-                    std::string range = json_message.value("range", "");
-
                     if (!time.empty() && !unit.empty()) {
                         if (!magnitude.empty() && !speed.empty()) {
                             if (!append_csv(daily_filename("speed"), "Time,Unit,Magnitude,Speed",
@@ -173,15 +171,38 @@ int main() {
                                 failed = true;
                                 break;
                             }
-                        } else if (!range.empty()) {
-                            if (!append_csv(daily_filename("range"), "Time,Unit,Range",
-                                            time + "," + unit + "," + range)) {
-                                failed = true;
-                                break;
+                        } else if (json_message.contains("range")) {
+                            const auto& range = json_message.at("range");
+                            std::vector<std::string> values;
+                            if (range.is_string()) {
+                                values.push_back(range.get<std::string>());
+                            } else if (range.is_array()) {
+                                for (const auto& value : range) {
+                                    if (value.is_string()) values.push_back(value.get<std::string>());
+                                    else if (value.is_number()) values.push_back(value.dump());
+                                    else throw std::invalid_argument("range array contains a non-numeric value");
+                                }
+                            } else if (range.is_number()) {
+                                values.push_back(range.dump());
+                            } else {
+                                throw std::invalid_argument("range must be a string, number, or array");
                             }
+                            for (const auto& value : values) {
+                                if (value.empty() || value.find_first_of(",\"\r\n") != std::string::npos) {
+                                    throw std::invalid_argument("invalid range value");
+                                }
+                                if (!append_csv(daily_filename("range"), "Time,Unit,Range",
+                                                time + "," + unit + "," + value)) {
+                                    failed = true;
+                                    break;
+                                }
+                            }
+                            if (failed) break;
                         }
                     }
                 } catch (const nlohmann::json::exception& e) {
+                    std::cerr << "Invalid radar message: " << e.what() << std::endl;
+                } catch (const std::invalid_argument& e) {
                     std::cerr << "Invalid radar message: " << e.what() << std::endl;
                 }
 

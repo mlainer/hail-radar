@@ -74,6 +74,8 @@ to the preceding 30 minutes and preserves the existing speed/magnitude filters.
 It produces a PNG immediately and then on each UTC 10-minute boundary. A plot
 with zero measurements is still saved if there is no valid data. Hail gamma
 fitting is skipped when there are too few distinct measurements.
+Range messages containing multiple distances are saved as one CSV row per
+distance, sharing the radar timestamp and unit.
 
 Raw CSVs and timestamped plots are **never automatically deleted**. Monitor
 disk space and back up the `data` directory; both will grow indefinitely.

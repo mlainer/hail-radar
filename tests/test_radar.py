@@ -73,11 +73,14 @@ class LoggerTests(unittest.TestCase):
                     self.assertIn(b"A!\n", received)
                     time.sleep(0.3)
                     os.write(master, b'{"time":"1772928000","unit":"mps","magnitude":"8","speed":"12"}\n'
-                                     b'{"time":"1772928000","unit":"m","range":"4"}\n')
+                                     b'{"time":"1772928000","unit":"m","range":"4"}\n'
+                                     b'{"time":"1772928000","unit":"m","range":["2.394","6.476",10.548]}\n')
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline:
-                        files = list(Path(temp).glob("*_hail_*.csv"))
-                        if len(files) == 2 and all(len(f.read_text().splitlines()) >= _ + 2 for f in files):
+                        speed = list(Path(temp).glob("*_hail_speed.csv"))
+                        ranges = list(Path(temp).glob("*_hail_range.csv"))
+                        if (speed and ranges and len(speed[0].read_text().splitlines()) >= _ + 2
+                                and len(ranges[0].read_text().splitlines()) >= 1 + 4 * (_ + 1)):
                             break
                         time.sleep(0.05)
                     else:
@@ -89,9 +92,14 @@ class LoggerTests(unittest.TestCase):
                     os.close(master)
                     os.close(slave)
             for path in Path(temp).glob("*.csv"):
-                lines = path.read_text().splitlines()
-                self.assertEqual(len(lines), 3)
-                self.assertEqual(sum(line.startswith("Time,") for line in lines), 1)
+                with path.open(newline="") as stream:
+                    rows = list(csv.reader(stream))
+                self.assertEqual(sum(row[0] == "Time" for row in rows), 1)
+                self.assertTrue(all(len(row) == len(rows[0]) for row in rows))
+                if path.name.endswith("_hail_range.csv"):
+                    self.assertEqual([row[2] for row in rows[1:]], ["4", "2.394", "6.476", "10.548"] * 2)
+                else:
+                    self.assertEqual(len(rows), 3)
 
 
 if __name__ == "__main__":
