@@ -1,0 +1,28 @@
+services:
+  radar:
+    build: .
+    image: hail-radar-v03
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    devices:
+      - "${RADAR_DEVICE:-/dev/serial0}:/dev/serial0"
+    volumes:
+      - ./data/csv:/data/csv
+
+  plotter:
+    image: hail-radar-v03
+    build: .
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command: ["python3", "/app/plot_hail_speed.py"]
+    volumes:
+      - ./data/csv:/data/csv:ro
+      - ./data/plots:/data/plots

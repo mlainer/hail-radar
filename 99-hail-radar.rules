@@ -1,0 +1,2 @@
+# Allow the pi user's rootless Docker daemon to access this Pi's radar UART.
+SUBSYSTEM=="tty", KERNEL=="ttyAMA0", OWNER="pi", GROUP="dialout", MODE="0660"
