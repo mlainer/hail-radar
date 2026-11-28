@@ -77,6 +77,14 @@ fitting is skipped when there are too few distinct measurements.
 Range messages containing multiple distances are saved as one CSV row per
 distance, sharing the radar timestamp and unit.
 
+Plots also show the mean temperature and latest valid GPS fix (with its UTC
+time) within the same 30-minute window. Missing data is labelled unavailable;
+old values are never carried forward. The plotter reads the systemd loggers'
+hourly files through read-only mounts from `/home/pi/temperature/data` and
+`/home/pi/gps/data`, without changing either service. Their filenames and
+temperature timestamps must use UTC; the Pi's current timezone is UTC. GPS
+coordinates are included in the archived PNGs; protect them accordingly.
+
 Raw CSVs and timestamped plots are **never automatically deleted**. Monitor
 disk space and back up the `data` directory; both will grow indefinitely.
 Historical CSVs in the old `../data` directory are not imported or modified.

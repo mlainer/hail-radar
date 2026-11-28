@@ -18,6 +18,50 @@ spec.loader.exec_module(plot)
 
 
 class PlotTests(unittest.TestCase):
+    def test_auxiliary_window_and_missing_fixes(self):
+        end = pd.Timestamp("2026-03-08T00:10:00Z")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            temperatures = root / "temp"
+            gps = root / "gps"
+            temperatures.mkdir()
+            gps.mkdir()
+            (temperatures / "2026-03-07_23.csv").write_text(
+                "2026-03-07T23:39:59,100\n2026-03-07T23:40:00,2\n"
+            )
+            (temperatures / "2026-03-08_00.csv").write_text(
+                "2026-03-08T00:05:00,4\n2026-03-08T00:10:00,100\n"
+                "2026-03-08T00:09:59,999"
+            )
+            (gps / "gps_20260307_23.csv").write_text(
+                "Time,Latitude,Longitude,Altitude\n"
+                "2026-03-07T23:39:59Z,12,30,1\n"
+                "2026-03-07T23:50:00Z,10,20,1\n"
+            )
+            (gps / "gps_20260308_00.csv").write_text(
+                "Time,Latitude,Longitude,Altitude\n"
+                "2026-03-08T00:05:00Z,-11.5,21.5,1\n"
+                "2026-03-08T00:06:00Z,NaN,NaN,NaN\n"
+                "2026-03-08T00:07:00Z,91,5,1\n"
+                "2026-03-08T00:10:00Z,1,1,1\n"
+            )
+            summary = plot.auxiliary_summary(temperatures, gps, end)
+            self.assertIn("3.0 °C", summary)
+            self.assertIn("-11.50000°, 21.50000° (00:05:00 UTC)", summary)
+            missing = plot.auxiliary_summary(root / "absent", root / "absent", end)
+            self.assertEqual(missing, "Temperature: unavailable  |  GPS: unavailable")
+
+    def test_auxiliary_no_valid_readings(self):
+        end = pd.Timestamp("2026-03-08T00:10:00Z")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "2026-03-08_00.csv").write_text("2026-03-08T00:01:00,NaN\n")
+            (root / "gps_20260308_00.csv").write_text(
+                "Time,Latitude,Longitude,Altitude\n,,,\n2026-03-08T00:01:00Z,NaN,NaN,NaN\n"
+            )
+            self.assertEqual(plot.auxiliary_summary(root, root, end),
+                             "Temperature: unavailable  |  GPS: unavailable")
+
     def test_midnight_and_rolling_window(self):
         end = pd.Timestamp("2026-03-08T00:10:00Z")
         with tempfile.TemporaryDirectory() as temp:

@@ -26,3 +26,5 @@ services:
     volumes:
       - ./data/csv:/data/csv:ro
       - ./data/plots:/data/plots
+      - /home/pi/temperature/data:/sources/temperature:ro
+      - /home/pi/gps/data:/sources/gps:ro
