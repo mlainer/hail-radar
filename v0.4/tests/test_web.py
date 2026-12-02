@@ -83,9 +83,12 @@ class WebTests(unittest.TestCase):
         root = Path(self.temp.name)
         self.plots = root / "plots"
         self.csvs = root / "csv"
+        self.events = root / "hail_events"
         self.plots.mkdir()
         self.csvs.mkdir()
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(self.plots, self.csvs))
+        self.events.mkdir()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(
+            self.plots, self.csvs, event_dir=self.events))
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
@@ -106,7 +109,15 @@ class WebTests(unittest.TestCase):
         with urlopen(self.base + "/") as response:
             page = response.read().decode()
         self.assertIn(f'<img src="/plots/{latest}"', page)
+        self.assertNotIn(old, page)
+        self.assertIn("2026-03-07", page)
+        with urlopen(self.base + "/?day=2026-03-07") as response:
+            page = response.read().decode()
         self.assertIn(old, page)
+        self.assertNotIn(f'href="/plots/{latest}">{latest}</a>', page)
+        with self.assertRaises(HTTPError) as error:
+            urlopen(self.base + "/?day=2026-02-31")
+        self.assertEqual(error.exception.code, 400)
         self.assertIn(csv_name, page)
         with urlopen(self.base + "/csv/" + csv_name) as response:
             self.assertEqual(response.read(), b"Time,Unit\n")
@@ -125,6 +136,60 @@ class WebTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as error:
                 urlopen(self.base + path)
             self.assertEqual(error.exception.code, 404)
+
+    def test_save_event_keeps_original_and_saved_copy(self):
+        name = "hail_speed_20260308T001000Z.png"
+        original = self.plots / name
+        original.write_bytes(b"original")
+        with urlopen(self.base + "/") as response:
+            page = response.read().decode()
+        token = re.search(r'name="token" value="([^"]+)"', page).group(1)
+
+        def save(plot_name, form_token=token):
+            data = urlencode({"token": form_token, "name": plot_name}).encode()
+            return urlopen(Request(self.base + "/favorite", data=data))
+
+        with save(name) as response:
+            self.assertIn(name, response.read().decode())
+            self.assertTrue(response.url.endswith("/hail-events"))
+        self.assertEqual(original.read_bytes(), b"original")
+        self.assertEqual((self.events / name).read_bytes(), b"original")
+        original.write_bytes(b"new")
+        with save(name):
+            pass
+        self.assertEqual(original.read_bytes(), b"new")
+        self.assertEqual((self.events / name).read_bytes(), b"original")
+        with urlopen(self.base + "/events/" + name) as response:
+            self.assertEqual(response.read(), b"original")
+        with urlopen(self.base + "/") as response:
+            self.assertIn("Saved in Hail Events", response.read().decode())
+        for invalid, token_value, status in (
+            (name, "wrong", 403),
+            ("../" + name, token, 400),
+            ("hail_speed_20260309T001000Z.png", token, 404),
+        ):
+            with self.assertRaises(HTTPError) as error:
+                save(invalid, token_value)
+            self.assertEqual(error.exception.code, status)
+        linked = self.plots / "hail_speed_20260310T001000Z.png"
+        linked.symlink_to(original)
+        with self.assertRaises(HTTPError) as error:
+            save(linked.name)
+        self.assertEqual(error.exception.code, 404)
+        self.assertEqual(original.read_bytes(), b"new")
+        self.assertEqual((self.events / name).read_bytes(), b"original")
+
+    def test_event_directory_failure_is_visible(self):
+        name = "hail_speed_20260308T001000Z.png"
+        (self.plots / name).write_bytes(b"original")
+        with urlopen(self.base + "/") as response:
+            token = re.search(r'name="token" value="([^"]+)"', response.read().decode()).group(1)
+        self.events.rmdir()
+        data = urlencode({"token": token, "name": name}).encode()
+        with self.assertRaises(HTTPError) as error:
+            urlopen(Request(self.base + "/favorite", data=data))
+        self.assertEqual(error.exception.code, 503)
+        self.assertEqual((self.plots / name).read_bytes(), b"original")
 
     def test_settings_form_and_reset(self):
         settings = {"sample_rate": 20000, "power": "max", "speed_magnitude": 8, "range_magnitude": 8,

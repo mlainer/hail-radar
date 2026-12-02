@@ -45,4 +45,5 @@ services:
     volumes:
       - ./data/csv:/data/csv:ro
       - ./data/plots:/data/plots:ro
+      - ./data/hail_events:/data/hail_events
       - ./data/control:/data/control

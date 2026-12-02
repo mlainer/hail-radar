@@ -13,6 +13,7 @@ v0.4/
   docker-compose.yml         radar, plotter and web
   data/csv/                  daily raw speed and range CSVs (UTC)
   data/plots/                timestamped 30-minute PNGs (UTC)
+  data/hail_events/          copies of selected plots
 ```
 
 ## Field Wi-Fi and local browser
@@ -21,8 +22,13 @@ The Pi's NetworkManager profile `hail-radar-hotspot` starts the WPA2 hotspot
 `Hail-Radar` at boot and uses `10.42.0.1` on `wlan0`. Connect the phone to
 that network and visit **http://10.42.0.1:8080/**. Android may warn that this
 network has no internet; choose to stay connected. The page shows the latest
-plot and links to archived plots and raw CSV downloads. Reload for archived
-plot updates. **Live radar** shows a rolling 30-minute scatter chart that
+plot and links to archived plots and raw CSV downloads. Select an available UTC
+day to browse its plots; the day is the plot's end time, so a plot may include
+data from the preceding day. Use **Save as hail event** to copy a plot into
+`data/hail_events/` and find it later under **Hail Events**. The original is
+never moved or deleted, and saved copies are shared between devices and retained
+indefinitely. Include this directory in backups. Reload for archived plot
+updates. **Live radar** shows a rolling 30-minute scatter chart that
 refreshes every five seconds, without internet access. Colours approximate
 signal magnitude; the saved PNG has the detailed plot and GPS/temperature
 annotations. An empty live chart does not confirm that the radar is connected;

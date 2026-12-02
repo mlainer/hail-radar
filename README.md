@@ -24,7 +24,7 @@ This repository keeps every development stage side by side in its own directory.
 | **Storage** | SQLite (`MQTT_log.db`) via MQTT | MariaDB (or CSV with the alternate logger) | CSV files | Daily UTC CSVs and timestamped PNG plots |
 | **Transport** | MQTT (remote broker) | Direct to database | None, local files only | Local files and offline HTTP |
 | **Deployment** | Docker Compose (2 services) | Docker Compose (5 services) | `make` or a single Dockerfile | Docker Compose (radar, plotter, web) |
-| **Web UI** | None | Live max-speed display, temperature chart | None | Live scatter, plots, CSV downloads and radar settings |
+| **Web UI** | None | Live max-speed display, temperature chart | None | Live scatter, day-based archives, hail events, CSV downloads and radar settings |
 | **Extra sensors** | None | DS18B20 temperature (1-Wire) | None | Reads host temperature and GPS CSVs |
 | **Range data** | Enabled | Only in CSV logger | Logged to a separate CSV | Logged to daily range CSV |
 | **Network helper** | `wifi-to-eth-route.sh` | None | None | Optional host-managed Wi-Fi hotspot |
@@ -84,8 +84,8 @@ Requires `g++`, `make` and `nlohmann-json3-dev`.
 - The radar logger appends speed and range readings to daily UTC CSVs across
   restarts. A separate plotter saves rolling 30-minute plots every 10 minutes.
 - The plots show a temperature line and the latest valid GPS fix when available.
-  The web UI provides a five-second live view, archived plots, CSV downloads,
-  and radar settings. It works without internet.
+  The web UI provides a five-second live view, day-based plot browsing, saved
+  hail-event copies, CSV downloads, and radar settings. It works without internet.
 - Docker Compose runs the radar, plotter and web services. Temperature and GPS
   loggers and the optional hotspot are host services, not Compose services.
 - The web UI has no login and uses HTTP; use it only on trusted networks.

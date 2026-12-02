@@ -8,7 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
+import tempfile
 import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -38,7 +40,31 @@ def radar_request(control_dir, request):
     return json.loads(response)
 
 
-def make_handler(plot_dir, csv_dir, control_dir=Path("/data/control")):
+def save_event(plot_dir, event_dir, name):
+    source = plot_dir / name
+    if source.is_symlink():
+        raise FileNotFoundError(name)
+    with source.open("rb") as original:
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=event_dir, prefix=".event-", delete=False) as copy:
+                temp_name = copy.name
+                shutil.copyfileobj(original, copy)
+                copy.flush()
+                os.fsync(copy.fileno())
+            try:
+                os.link(temp_name, event_dir / name)
+            except FileExistsError:
+                existing = event_dir / name
+                if existing.is_symlink() or not existing.is_file():
+                    raise
+        finally:
+            if temp_name is not None:
+                os.unlink(temp_name)
+
+
+def make_handler(plot_dir, csv_dir, control_dir=Path("/data/control"),
+                 event_dir=Path("/data/hail_events")):
     csrf_token = secrets.token_urlsafe(32)
     live_data = LiveData(csv_dir)
 
@@ -70,7 +96,8 @@ small {{ display: block; margin: .3rem 0; }} button {{ margin: .6rem .5rem .6rem
                 self.wfile.write(page)
 
         def do_POST(self):
-            if urlsplit(self.path).path != "/settings":
+            path = urlsplit(self.path).path
+            if path not in ("/settings", "/favorite"):
                 self.send_error(404)
                 return
             try:
@@ -84,6 +111,20 @@ small {{ display: block; margin: .3rem 0; }} button {{ margin: .6rem .5rem .6rem
                     raise ValueError("Duplicate form field")
                 if not hmac.compare_digest(form.get("token", [""])[0], csrf_token):
                     self.send_error(403, "Invalid form token; reload the page")
+                    return
+                if path == "/favorite":
+                    name = form["name"][0]
+                    if not PLOT_NAME.fullmatch(name):
+                        self.send_error(400, "Invalid plot name")
+                        return
+                    source = plot_dir / name
+                    if source.is_symlink() or not source.is_file():
+                        self.send_error(404, "Plot not found")
+                        return
+                    save_event(plot_dir, event_dir, name)
+                    self.send_response(303)
+                    self.send_header("Location", "/hail-events")
+                    self.end_headers()
                     return
                 action = form.get("action", [""])[0]
                 if action == "reset":
@@ -107,6 +148,11 @@ small {{ display: block; margin: .3rem 0; }} button {{ margin: .6rem .5rem .6rem
                     raise ValueError("Unknown action")
                 result = radar_request(control_dir, request)
             except (OSError, ValueError, KeyError, UnicodeError) as exc:
+                if path == "/favorite":
+                    self.log_error("Cannot save hail event: %s", exc)
+                    self.page("Event not saved", f"<h1>Event not saved</h1><p>{html.escape(str(exc))}</p>"
+                              '<p><a href="/">Back to plots</a></p>', 503)
+                    return
                 self.page("Settings unavailable", f"<h1>Settings unavailable</h1><p>{html.escape(str(exc))}</p>"
                           '<p><a href="/settings">Back to settings</a></p>', 503)
                 return
@@ -231,6 +277,7 @@ aria-label="Live radar speed scatter plot"></canvas>
                 try:
                     plots = files_in(plot_dir, PLOT_NAME)
                     csvs = files_in(csv_dir, CSV_NAME)
+                    events = set(files_in(event_dir, PLOT_NAME))
                 except OSError as exc:
                     self.log_error("Cannot list data: %s", exc)
                     self.send_error(500, "Cannot read data")
@@ -238,6 +285,14 @@ aria-label="Live radar speed scatter plot"></canvas>
                 latest = (f'<a href="/plots/{quote(plots[0])}">'
                           f'<img src="/plots/{quote(plots[0])}" alt="Latest hail radar plot"></a>'
                           if plots else "<p>No plot available yet.</p>")
+
+                def favorite(name):
+                    if name in events:
+                        return "Saved in Hail Events"
+                    return (f'<form method="post" action="/favorite" style="display:inline">'
+                            f'<input type="hidden" name="token" value="{csrf_token}">'
+                            f'<input type="hidden" name="name" value="{html.escape(name)}">'
+                            f'<button type="submit">Save as hail event</button></form>')
 
                 def links(names, kind):
                     if not names:
@@ -247,13 +302,44 @@ aria-label="Live radar speed scatter plot"></canvas>
                         for name in names
                     )
 
-                body = f"""<h1>Hail Radar</h1><p><a href="/live">Live radar</a> | <a href="/settings">Radar settings</a></p>
+                days = sorted({f"{name[11:15]}-{name[15:17]}-{name[17:19]}" for name in plots}, reverse=True)
+                query = parse_qs(urlsplit(self.path).query)
+                requested = query.get("day", [])
+                if len(requested) > 1 or (requested and requested[0] not in days):
+                    self.send_error(400, "Select an available UTC day")
+                    return
+                day = requested[0] if requested else (days[0] if days else "")
+                selected = [name for name in plots if name[11:19] == day.replace("-", "")]
+                options = "".join(f'<option value="{date}"{" selected" if date == day else ""}>{date}</option>'
+                                  for date in days)
+                archive = ("".join(f'<li><a href="/plots/{quote(name)}">{html.escape(name)}</a> '
+                                   f'{favorite(name)}</li>' for name in selected)
+                           or "<li>None available yet</li>")
+                selector = (f'<form method="get" action="/"><label for="day">Select UTC day</label>'
+                            f'<select id="day" name="day">{options}</select>'
+                            '<button type="submit">Show plots</button></form>' if days else "")
+                body = f"""<h1>Hail Radar</h1><p><a href="/live">Live radar</a> | <a href="/hail-events">Hail Events ({len(events)})</a> | <a href="/settings">Radar settings</a></p>
 <p>Latest 30-minute plot. Times and filenames are UTC.</p>
 {latest}
-<details><summary>Archived plots ({len(plots)})</summary><ul>{links(plots, "plots")}</ul></details>
+{favorite(plots[0]) if plots else ""}
+<h2>Archived plots</h2>{selector}<ul>{archive}</ul>
 <details><summary>CSV files ({len(csvs)})</summary><ul>{links(csvs, "csv")}</ul></details>
 <p>Reload the page for the latest plot.</p>"""
                 self.page("Hail Radar", body, head_only=head_only)
+                return
+
+            if path == "/hail-events":
+                try:
+                    events = files_in(event_dir, PLOT_NAME)
+                except OSError as exc:
+                    self.log_error("Cannot list hail events: %s", exc)
+                    self.send_error(500, "Cannot read hail events")
+                    return
+                items = "".join(f'<li><a href="/events/{quote(name)}">{html.escape(name)}</a></li>'
+                                for name in events) or "<li>No hail events saved yet</li>"
+                self.page("Hail Events", f'<h1>Hail Events</h1><p><a href="/">← Back to plots</a></p>'
+                          f'<p>Saved copies, newest first. Times are UTC.</p><ul>{items}</ul>',
+                          head_only=head_only)
                 return
 
             parts = path.split("/")
@@ -263,6 +349,8 @@ aria-label="Live radar speed scatter plot"></canvas>
             kind, name = parts[1:]
             if kind == "plots" and PLOT_NAME.fullmatch(name):
                 directory = plot_dir
+            elif kind == "events" and PLOT_NAME.fullmatch(name):
+                directory = event_dir
             elif kind == "csv" and CSV_NAME.fullmatch(name):
                 directory = csv_dir
             else:
@@ -311,7 +399,8 @@ if __name__ == "__main__":
     plots = Path(os.environ.get("PLOT_DIR", "/data/plots"))
     csvs = Path(os.environ.get("CSV_DIR", "/data/csv"))
     control = Path(os.environ.get("CONTROL_DIR", "/data/control"))
+    events = Path(os.environ.get("EVENT_DIR", "/data/hail_events"))
     port = int(os.environ.get("PORT", "8080"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(plots, csvs, control))
+    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(plots, csvs, control, events))
     print(f"Hail Radar web server listening on port {port}", flush=True)
     server.serve_forever()
