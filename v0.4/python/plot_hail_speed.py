@@ -158,7 +158,7 @@ def plot_window(data_dir: Path, out_dir: Path, end: pd.Timestamp):
         if not temperatures.empty and temperatures["Temperature"].notna().any():
             marker = "o" if temperatures["Temperature"].notna().sum() == 1 else None
             temp_ax.plot(temperatures["dt"], temperatures["Temperature"],
-                         color="red", linewidth=1.5, marker=marker)
+                         color="red", linestyle="--", linewidth=1.5, marker=marker)
         else:
             temp_ax.set_yticks([])
             ax.text(0.99, 0.98, "Temperature unavailable", transform=ax.transAxes,

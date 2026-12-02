@@ -89,6 +89,7 @@ class PlotTests(unittest.TestCase):
             self.assertEqual(temp_ax.get_ylabel(), "Temperature (°C)")
             line = temp_ax.lines[0]
             self.assertEqual(line.get_color(), "red")
+            self.assertEqual(line.get_linestyle(), "--")
             self.assertEqual(list(line.get_ydata()[[0, 2]]), [2, 4])
             self.assertTrue(pd.isna(line.get_ydata()[1]))
             self.assertEqual(len(line.get_xdata()), 3)
