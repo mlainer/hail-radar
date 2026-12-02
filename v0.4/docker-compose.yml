@@ -1,0 +1,48 @@
+services:
+  radar:
+    build: .
+    image: hail-radar-v03
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    devices:
+      - "${RADAR_DEVICE:-/dev/serial0}:/dev/serial0"
+    volumes:
+      - ./data/csv:/data/csv
+      - ./data/control:/data/control
+
+  plotter:
+    image: hail-radar-v03
+    build: .
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command: ["python3", "/app/plot_hail_speed.py"]
+    volumes:
+      - ./data/csv:/data/csv:ro
+      - ./data/plots:/data/plots
+      - /home/pi/temperature/data:/sources/temperature:ro
+      - /home/pi/gps/data:/sources/gps:ro
+
+  web:
+    image: hail-radar-v03
+    build: .
+    restart: unless-stopped
+    command: ["python3", "/app/server.py"]
+    ports:
+      - "8080:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ./data/csv:/data/csv:ro
+      - ./data/plots:/data/plots:ro
+      - ./data/control:/data/control
