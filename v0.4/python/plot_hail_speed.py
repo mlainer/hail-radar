@@ -396,7 +396,7 @@ if __name__ == "__main__":
             time.sleep(5)
             continue
         try:
-            plot_window(data_dir, out_dir, now)
+            plot_window(data_dir, out_dir, now.floor("10min"))
         except (OSError, ValueError, KeyError, pd.errors.ParserError) as exc:
             print(f"Plot failed: {exc}", file=sys.stderr, flush=True)
             plt.close("all")
@@ -404,4 +404,4 @@ if __name__ == "__main__":
             cleanup_empty_plots(data_dir, out_dir, now)
         except OSError as exc:
             print(f"Cleanup failed: {exc}", file=sys.stderr, flush=True)
-        time.sleep(max(0, 600 - time.time() % 600))
+        time.sleep(600 - time.time() % 600 + 1)
