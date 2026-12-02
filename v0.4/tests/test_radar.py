@@ -11,6 +11,7 @@ import tempfile
 import time
 import threading
 import unittest
+from unittest import mock
 import sys
 
 import pandas as pd
@@ -50,11 +51,10 @@ class PlotTests(unittest.TestCase):
                 "2026-03-08T00:07:00Z,91,5,1\n"
                 "2026-03-08T00:10:00Z,1,1,1\n"
             )
-            summary = plot.auxiliary_summary(temperatures, gps, end)
-            self.assertIn("3.0 °C", summary)
+            summary = plot.gps_summary(gps, end)
             self.assertIn("-11.50000°, 21.50000° (00:05:00 UTC)", summary)
-            missing = plot.auxiliary_summary(root / "absent", root / "absent", end)
-            self.assertEqual(missing, "Temperature: unavailable  |  GPS: unavailable")
+            missing = plot.gps_summary(root / "absent", end)
+            self.assertEqual(missing, "GPS: unavailable")
 
     def test_auxiliary_no_valid_readings(self):
         end = pd.Timestamp("2026-03-08T00:10:00Z")
@@ -64,8 +64,51 @@ class PlotTests(unittest.TestCase):
             (root / "gps_20260308_00.csv").write_text(
                 "Time,Latitude,Longitude,Altitude\n,,,\n2026-03-08T00:01:00Z,NaN,NaN,NaN\n"
             )
-            self.assertEqual(plot.auxiliary_summary(root, root, end),
-                             "Temperature: unavailable  |  GPS: unavailable")
+            self.assertEqual(plot.gps_summary(root, end), "GPS: unavailable")
+
+    def test_temperature_line_on_secondary_axis(self):
+        end = pd.Timestamp("2026-03-08T00:10:00Z")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "2026-03-07_23.csv").write_text(
+                "2026-03-07T23:39:59,90\n2026-03-07T23:45:00,2\n"
+                "2026-03-07T23:50:00,NaN\n"
+            )
+            (root / "2026-03-08_00.csv").write_text(
+                "2026-03-08T00:05:00,4\n2026-03-08T00:10:00,90\n"
+                "2026-03-08T00:09:59,999"
+            )
+            with mock.patch.dict(os.environ, {"TEMPERATURE_DIR": str(root), "GPS_DIR": str(root)}), \
+                 mock.patch.object(plot.plt.Figure, "savefig", autospec=True) as save, \
+                 mock.patch.object(plot.os, "replace"):
+                plot.plot_window(root, root / "plots", end)
+            fig = save.call_args.args[0]
+            speed_ax, temp_ax = fig.axes[:2]
+            self.assertGreater(speed_ax.get_zorder(), temp_ax.get_zorder())
+            self.assertFalse(speed_ax.patch.get_visible())
+            self.assertEqual(temp_ax.get_ylabel(), "Temperature (°C)")
+            line = temp_ax.lines[0]
+            self.assertEqual(line.get_color(), "red")
+            self.assertEqual(list(line.get_ydata()[[0, 2]]), [2, 4])
+            self.assertTrue(pd.isna(line.get_ydata()[1]))
+            self.assertEqual(len(line.get_xdata()), 3)
+            self.assertEqual(fig.texts[0].get_text(), "GPS: unavailable")
+
+    def test_missing_and_single_temperature_reading(self):
+        end = pd.Timestamp("2026-03-08T00:10:00Z")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with mock.patch.dict(os.environ, {"TEMPERATURE_DIR": str(root), "GPS_DIR": str(root)}), \
+                 mock.patch.object(plot.plt.Figure, "savefig", autospec=True) as save, \
+                 mock.patch.object(plot.os, "replace"):
+                plot.plot_window(root, root / "plots", end)
+                fig = save.call_args.args[0]
+                self.assertEqual(len(fig.axes[1].lines), 0)
+                self.assertTrue(any(t.get_text() == "Temperature unavailable" for t in fig.axes[0].texts))
+                (root / "2026-03-08_00.csv").write_text("2026-03-08T00:05:00,4\n")
+                plot.plot_window(root, root / "plots", end)
+                fig = save.call_args.args[0]
+                self.assertEqual(fig.axes[1].lines[0].get_marker(), "o")
 
     def test_midnight_and_rolling_window(self):
         end = pd.Timestamp("2026-03-08T00:10:00Z")

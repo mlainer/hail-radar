@@ -98,31 +98,21 @@ def load_auxiliary(data_dir: Path, end: pd.Timestamp, source: str) -> pd.DataFra
     return df[(df["dt"] >= start) & (df["dt"] < end)].copy()
 
 
-def auxiliary_summary(temp_dir: Path, gps_dir: Path, end: pd.Timestamp) -> str:
-    temperature = "Temperature: unavailable"
-    position = "GPS: unavailable"
-    for source, directory in (("temperature", temp_dir), ("gps", gps_dir)):
-        try:
-            df = load_auxiliary(directory, end, source)
-        except OSError as exc:
-            print(f"Cannot read {source} data: {exc}", file=sys.stderr, flush=True)
-            continue
-        if df.empty:
-            continue
-        if source == "temperature":
-            values = pd.to_numeric(df["Temperature"], errors="coerce")
-            values = values[np.isfinite(values)]
-            if not values.empty:
-                temperature = f"Temperature: {values.mean():.1f} °C (30-min mean)"
-        else:
-            df["Latitude"] = pd.to_numeric(df["Latitude"], errors="coerce")
-            df["Longitude"] = pd.to_numeric(df["Longitude"], errors="coerce")
-            df = df[df["Latitude"].between(-90, 90) & df["Longitude"].between(-180, 180)]
-            if not df.empty:
-                fix = df.sort_values("dt").iloc[-1]
-                position = (f"GPS: {fix['Latitude']:.5f}°, {fix['Longitude']:.5f}° "
-                            f"({fix['dt']:%H:%M:%S} UTC)")
-    return f"{temperature}  |  {position}"
+def gps_summary(gps_dir: Path, end: pd.Timestamp) -> str:
+    try:
+        df = load_auxiliary(gps_dir, end, "gps")
+    except OSError as exc:
+        print(f"Cannot read gps data: {exc}", file=sys.stderr, flush=True)
+        return "GPS: unavailable"
+    if not df.empty:
+        df["Latitude"] = pd.to_numeric(df["Latitude"], errors="coerce")
+        df["Longitude"] = pd.to_numeric(df["Longitude"], errors="coerce")
+        df = df[df["Latitude"].between(-90, 90) & df["Longitude"].between(-180, 180)]
+        if not df.empty:
+            fix = df.sort_values("dt").iloc[-1]
+            return (f"GPS: {fix['Latitude']:.5f}°, {fix['Longitude']:.5f}° "
+                    f"({fix['dt']:%H:%M:%S} UTC)")
+    return "GPS: unavailable"
 
 
 def plot_window(data_dir: Path, out_dir: Path, end: pd.Timestamp):
@@ -147,10 +137,32 @@ def plot_window(data_dir: Path, out_dir: Path, end: pd.Timestamp):
         fig = plt.figure(figsize=(14, 11))
         temp_dir = Path(os.environ.get("TEMPERATURE_DIR", "/sources/temperature"))
         gps_dir = Path(os.environ.get("GPS_DIR", "/sources/gps"))
-        fig.text(0.5, 0.985, auxiliary_summary(temp_dir, gps_dir, end),
+        fig.text(0.5, 0.985, gps_summary(gps_dir, end),
                  ha="center", va="top", fontsize=10)
         # Scatter plot – top portion, full width
         ax = fig.add_axes([0.07, 0.52, 0.88, 0.40])
+        temp_ax = ax.twinx()
+        ax.set_zorder(temp_ax.get_zorder() + 1)
+        ax.patch.set_visible(False)
+        temp_ax.set_ylabel("Temperature (°C)", color="red", fontsize=12, labelpad=8)
+        temp_ax.tick_params(axis="y", colors="red", labelsize=10)
+        try:
+            temperatures = load_auxiliary(temp_dir, end, "temperature")
+        except OSError as exc:
+            print(f"Cannot read temperature data: {exc}", file=sys.stderr, flush=True)
+            temperatures = pd.DataFrame()
+        if not temperatures.empty:
+            temperatures["Temperature"] = pd.to_numeric(temperatures["Temperature"], errors="coerce")
+            temperatures.loc[~np.isfinite(temperatures["Temperature"]), "Temperature"] = np.nan
+            temperatures = temperatures.sort_values("dt")
+        if not temperatures.empty and temperatures["Temperature"].notna().any():
+            marker = "o" if temperatures["Temperature"].notna().sum() == 1 else None
+            temp_ax.plot(temperatures["dt"], temperatures["Temperature"],
+                         color="red", linewidth=1.5, marker=marker)
+        else:
+            temp_ax.set_yticks([])
+            ax.text(0.99, 0.98, "Temperature unavailable", transform=ax.transAxes,
+                    ha="right", va="top", color="red", fontsize=9)
         # Hail size distribution histogram – bottom portion, centred, narrower
         ax_hist = fig.add_axes([0.27, 0.05, 0.38, 0.27])
 
