@@ -15,19 +15,19 @@ This repository keeps every development stage side by side in its own directory.
 
 ## Version overview
 
-| | [v0.1](v0.1/) | [v0.2](v0.2/) | [v0.3](v0.3/) |
-|---|---|---|---|
-| **Approach** | Python speed tracker + MQTT recorder | Multi-container stack with database and web UIs | Single lightweight C++ program |
-| **Language** | Python 3.7 | C++, Python (Flask) | C++ |
-| **Sensor access** | `pyserial`, `/dev/ttyAMA0` (or a port passed as argument) | termios, `/dev/serial0` (mapped from `/dev/ttyAMA0`) | termios, `/dev/serial0` |
-| **Data format** | Plain-text reports parsed in Python; MQTT messages recorded as-is | JSON (`OJ`) from the sensor | JSON (`OJ`) from the sensor |
-| **Storage** | SQLite (`MQTT_log.db`) via MQTT | MariaDB (or CSV with the alternate logger) | CSV files |
-| **Transport** | MQTT (remote broker) | Direct to database | None, local files only |
-| **Deployment** | Docker Compose (2 services) | Docker Compose (5 services) | `make` or a single Dockerfile |
-| **Web UI** | None | Live max-speed display, temperature chart | None |
-| **Extra sensors** | None | DS18B20 temperature (1-Wire) | None |
-| **Range data** | Enabled | Only in CSV logger | Logged to a separate CSV |
-| **Network helper** | `wifi-to-eth-route.sh` | None | None |
+| | [v0.1](v0.1/) | [v0.2](v0.2/) | [v0.3](v0.3/) | [v0.4](v0.4/) |
+|---|---|---|---|---|
+| **Approach** | Python speed tracker + MQTT recorder | Multi-container stack with database and web UIs | Single lightweight C++ program | Radar logger, plotter and local web UI |
+| **Language** | Python 3.7 | C++, Python (Flask) | C++ | C++, Python, JavaScript |
+| **Sensor access** | `pyserial`, `/dev/ttyAMA0` (or a port passed as argument) | termios, `/dev/serial0` (mapped from `/dev/ttyAMA0`) | termios, `/dev/serial0` | termios, `/dev/serial0` (configurable host device) |
+| **Data format** | Plain-text reports parsed in Python; MQTT messages recorded as-is | JSON (`OJ`) from the sensor | JSON (`OJ`) from the sensor | JSON (`OJ`) from the sensor |
+| **Storage** | SQLite (`MQTT_log.db`) via MQTT | MariaDB (or CSV with the alternate logger) | CSV files | Daily UTC CSVs and timestamped PNG plots |
+| **Transport** | MQTT (remote broker) | Direct to database | None, local files only | Local files and offline HTTP |
+| **Deployment** | Docker Compose (2 services) | Docker Compose (5 services) | `make` or a single Dockerfile | Docker Compose (radar, plotter, web) |
+| **Web UI** | None | Live max-speed display, temperature chart | None | Live scatter, plots, CSV downloads and radar settings |
+| **Extra sensors** | None | DS18B20 temperature (1-Wire) | None | Reads host temperature and GPS CSVs |
+| **Range data** | Enabled | Only in CSV logger | Logged to a separate CSV | Logged to daily range CSV |
+| **Network helper** | `wifi-to-eth-route.sh` | None | None | Optional host-managed Wi-Fi hotspot |
 
 ## Version details
 
@@ -79,15 +79,29 @@ make -B
 
 Requires `g++`, `make` and `nlohmann-json3-dev`.
 
+### v0.4: Offline field deployment
+
+- The radar logger appends speed and range readings to daily UTC CSVs across
+  restarts. A separate plotter saves rolling 30-minute plots every 10 minutes.
+- The plots show a temperature line and the latest valid GPS fix when available.
+  The web UI provides a five-second live view, archived plots, CSV downloads,
+  and radar settings. It works without internet.
+- Docker Compose runs the radar, plotter and web services. Temperature and GPS
+  loggers and the optional hotspot are host services, not Compose services.
+- The web UI has no login and uses HTTP; use it only on trusted networks.
+  Data is retained indefinitely, so monitor disk space and back it up.
+
+See the [v0.4 deployment guide](v0.4/README.md) for setup and operation.
+
 ## Differences in detail
 
 ### Architecture
 
-v0.1 has a serial radar processor and a separate MQTT recorder; the processor does not publish to the recorder. v0.2 provides acquisition, storage, sensors and presentation as separate containers around a database. v0.3 uses one process for acquisition and CSV storage.
+v0.1 has a serial radar processor and a separate MQTT recorder; the processor does not publish to the recorder. v0.2 provides acquisition, storage, sensors and presentation as separate containers around a database. v0.3 uses one process for acquisition and CSV storage. v0.4 separates acquisition, plotting and web access into three containers, with optional host sensor loggers.
 
 ### Sensor configuration
 
-All three versions configure the sensor on start-up. The thresholds differ and show how the setup was tuned.
+All versions configure the sensor on start-up. The thresholds differ and show how the setup was tuned.
 
 | Setting | v0.1 | v0.2 (`hail_log_db`) | v0.2 (`hail_log_csv`) | v0.3 |
 |---|---|---|---|---|
@@ -101,30 +115,36 @@ All three versions configure the sensor on start-up. The thresholds differ and s
 | Clock sync | no (`C=` not sent) | `C=<epoch>` | `C=<epoch>` | `C=<epoch>` |
 
 v0.1 does not request JSON output (`OJ` is commented out). Since v0.2 the host sets the sensor clock (`C=<epoch>`) so that each report carries a timestamp (`OT`), and the sensor emits JSON (`OJ`).
+v0.4 uses the original v0.3 hail defaults and allows supported settings to be
+changed in the web UI. Settings are persisted on the Pi and reapplied at
+startup; it does not automatically send `A!` to save them in sensor flash.
 
 ### Data handling
 
 - **v0.1**: speed events are evaluated in Python with a tracking state machine; recorded data is raw MQTT traffic in SQLite.
 - **v0.2**: every JSON report with time, unit, magnitude and speed becomes a database row; the web UI aggregates on read.
 - **v0.3**: reports with the required fields are written to CSV; speed and range reports are split into two timestamped files.
+- **v0.4**: speed and range CSVs rotate daily in UTC; 30-minute plots are saved every 10 minutes and the live view refreshes every five seconds.
 
 ### Robustness
 
 - **v0.1**: Docker `restart: always`; no recovery logic in code.
 - **v0.2**: Docker `restart: always`; additionally the database logger reconnects and re-inserts buffered rows, and the temperature logger retries with exponential backoff.
 - **v0.3**: exits on serial-read or initial file-creation errors; subsequent CSV write failures are logged.
+- **v0.4**: Compose restarts services unless manually stopped; read and write errors are logged. Correct host time and a working RTC remain important for offline timestamps.
 
 ### Dependencies
 
-| | v0.1 | v0.2 | v0.3 |
-|---|---|---|---|
-| Base image | `python:3.7.6-slim` | `debian:bullseye-slim` | `debian:bullseye-slim` |
-| Libraries | `pyserial`, `paho-mqtt`, `mqtt_logger` | `libmariadb`, `nlohmann-json`, `mysql-connector-python`, `flask`, Socket.IO, Plotly | `nlohmann-json` |
-| Infrastructure | Remote MQTT broker | MariaDB | None |
+| | v0.1 | v0.2 | v0.3 | v0.4 |
+|---|---|---|---|---|
+| Base image | `python:3.7.6-slim` | `debian:bullseye-slim` | `debian:bullseye-slim` | `debian:bookworm-slim` |
+| Libraries | `pyserial`, `paho-mqtt`, `mqtt_logger` | `libmariadb`, `nlohmann-json`, `mysql-connector-python`, `flask`, Socket.IO, Plotly | `nlohmann-json` | `nlohmann-json`, Matplotlib, NumPy, pandas, SciPy |
+| Infrastructure | Remote MQTT broker | MariaDB | None | Optional host GPS, temperature and hotspot services |
 
 ## Which version should I use?
 
-- **Record hail speeds to local CSV files** → [v0.3](v0.3/).
+- **Offline field capture, live view and archived plots** → [v0.4](v0.4/).
+- **Minimal standalone CSV logger** → [v0.3](v0.3/).
 - **Live display, database storage and temperature logging** → [v0.2](v0.2/) contains an example stack, but is deprecated and untested (see the known issues below).
 - **Event-based tracking logic or MQTT integration** → [v0.1](v0.1/).
 

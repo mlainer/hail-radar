@@ -1,10 +1,10 @@
-# Hail radar v0.3
+# Hail radar v0.4
 
 This is an isolated deployment based on the top-level C++ logger and
 `python/plot_hail_speed.py`. Existing deployments and data are not changed.
 
 ```
-v0.3/
+v0.4/
   main.cpp                   radar serial logger
   python/plot_hail_speed.py  rolling-window plotter and scheduler
   python/radar_filters.py    shared plot and live-view filters
