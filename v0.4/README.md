@@ -163,8 +163,10 @@ hourly files through read-only mounts from `/home/pi/temperature/data` and
 temperature timestamps must use UTC; the Pi's current timezone is UTC. GPS
 coordinates are included in the archived PNGs; protect them accordingly.
 
-Raw CSVs and timestamped plots are **never automatically deleted**. Monitor
-disk space and back up the `data` directory; both will grow indefinitely.
+Raw CSVs are **never deleted**. After each plot run the plotter deletes plots
+older than 1 hour whose 30-minute window has no valid detection (only when a CSV
+exists for that window). Plots with detections and saved hail events are kept.
+Monitor disk space and back up the `data` directory.
 Historical CSVs are not imported automatically or modified.
 If the radar's clock drifts, restart the radar service after confirming the host
 clock is correct to resynchronize it.

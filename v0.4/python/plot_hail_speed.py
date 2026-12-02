@@ -15,7 +15,7 @@ import pandas as pd
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 from scipy.stats import gengamma
-from plot_paths import find_plot, plot_day
+from plot_paths import find_plot, list_plots, plot_day
 from radar_filters import (
     MAG_MAX_VALID, MAG_MIN_VALID, SPEED_MAX_VALID, SPEED_MIN_VALID, SPLIT_VELOCITY,
 )
@@ -352,9 +352,43 @@ def plot_window(data_dir: Path, out_dir: Path, end: pd.Timestamp):
 
 # ---------------------------------------------------------------------------
 
+def cleanup_empty_plots(data_dir: Path, out_dir: Path, now: pd.Timestamp, dry_run: bool = False) -> int:
+    """Delete plots older than 1 hour whose window has no valid detection.
+
+    CSV files are never touched. A plot is kept when no CSV exists for its
+    window, because then absence of detections cannot be proven.
+    """
+    removed = 0
+    cutoff = now - pd.Timedelta(hours=1)
+    for name in list_plots(out_dir):
+        end = pd.to_datetime(name[11:26], format="%Y%m%dT%H%M%S", utc=True)
+        if end > cutoff:
+            continue
+        start = end - pd.Timedelta(minutes=30)
+        days = pd.date_range(start.normalize(), end.normalize(), freq="D")
+        if not any((data_dir / f"{d:%Y-%m-%d}_hail_speed.csv").is_file() for d in days):
+            continue
+        try:
+            if len(load_window(data_dir, end)):
+                continue
+        except (OSError, ValueError, KeyError, pd.errors.ParserError):
+            continue
+        path = find_plot(out_dir, name)
+        if path is None:
+            continue
+        if not dry_run:
+            path.unlink(missing_ok=True)
+        removed += 1
+        print(f"{'Would delete' if dry_run else 'Deleted'} empty plot: {path}", flush=True)
+    return removed
+
+
 if __name__ == "__main__":
     data_dir = Path(os.environ.get("CSV_DIR", "/data/csv"))
     out_dir = Path(os.environ.get("PLOT_DIR", "/data/plots"))
+    if "--cleanup-dry-run" in sys.argv:
+        print(cleanup_empty_plots(data_dir, out_dir, pd.Timestamp.now(tz="UTC"), True), "plots would be deleted")
+        sys.exit(0)
     while True:
         now = pd.Timestamp.now(tz="UTC")
         if now.year < 2020:
@@ -366,4 +400,8 @@ if __name__ == "__main__":
         except (OSError, ValueError, KeyError, pd.errors.ParserError) as exc:
             print(f"Plot failed: {exc}", file=sys.stderr, flush=True)
             plt.close("all")
+        try:
+            cleanup_empty_plots(data_dir, out_dir, now)
+        except OSError as exc:
+            print(f"Cleanup failed: {exc}", file=sys.stderr, flush=True)
         time.sleep(max(0, 600 - time.time() % 600))

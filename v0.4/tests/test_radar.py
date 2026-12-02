@@ -24,6 +24,28 @@ spec.loader.exec_module(plot)
 
 
 class PlotTests(unittest.TestCase):
+    def test_cleanup_deletes_only_old_empty_plots(self):
+        now = pd.Timestamp("2026-03-08T12:00:00Z")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            csv, plots = root / "csv", root / "plots"
+            csv.mkdir()
+            (plots / "2026-03-08").mkdir(parents=True)
+            row = int(pd.Timestamp("2026-03-08T09:05:00Z").timestamp())
+            data = csv / "2026-03-08_hail_speed.csv"
+            data.write_text(f"Time,Unit,Magnitude,Speed\n{row},mps,20,12\n")
+            names = {k: f"hail_speed_20260308T{k}Z.png" for k in ("091000", "101000", "114000")}
+            for n in names.values():
+                (plots / "2026-03-08" / n).write_bytes(b"x")
+            cleanup = plot.cleanup_empty_plots
+            self.assertEqual(cleanup(csv, plots, now), 1)
+            self.assertTrue((plots / "2026-03-08" / names["091000"]).exists())
+            self.assertFalse((plots / "2026-03-08" / names["101000"]).exists())
+            self.assertTrue((plots / "2026-03-08" / names["114000"]).exists())
+            self.assertTrue(data.exists())
+            data.unlink()
+            self.assertEqual(cleanup(csv, plots, now), 0)
+
     def test_auxiliary_window_and_missing_fixes(self):
         end = pd.Timestamp("2026-03-08T00:10:00Z")
         with tempfile.TemporaryDirectory() as temp:
