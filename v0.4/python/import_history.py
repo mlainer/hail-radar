@@ -16,6 +16,7 @@ import tempfile
 import pandas as pd
 
 from plot_hail_speed import plot_window
+from plot_paths import find_plot, plot_day
 
 
 NAME = re.compile(r"(\d{8}_\d{6})_hail_(speed|range)\.csv")
@@ -144,14 +145,16 @@ def import_history(source, data, now):
         for index, timestamp in enumerate(ends, 1):
             end = pd.Timestamp(timestamp, unit="s", tz="UTC")
             name = f"hail_speed_{end:%Y%m%dT%H%M%SZ}.png"
-            target = plot_dir / name
+            target_dir = plot_dir / plot_day(name)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / name
             if target.is_symlink() or (target.exists() and not target.is_file()):
                 raise FileExistsError(f"Invalid existing plot: {target}")
-            if target.exists():
+            if find_plot(plot_dir, name) is not None:
                 print(f"[{index}/{len(ends)}] Kept existing plot: {name}", flush=True)
                 continue
             plot_window(csv_dir, stage, end)
-            staged = stage / name
+            staged = stage / plot_day(name) / name
             try:
                 os.link(staged, target)
             except FileExistsError:

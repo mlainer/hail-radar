@@ -104,7 +104,8 @@ class WebTests(unittest.TestCase):
         latest = "hail_speed_20260308T001000Z.png"
         csv_name = "2026-03-08_hail_speed.csv"
         (self.plots / old).write_bytes(b"old")
-        (self.plots / latest).write_bytes(b"new")
+        (self.plots / "2026-03-08").mkdir()
+        (self.plots / "2026-03-08" / latest).write_bytes(b"new")
         (self.csvs / csv_name).write_bytes(b"Time,Unit\n")
         with urlopen(self.base + "/") as response:
             page = response.read().decode()
@@ -139,7 +140,8 @@ class WebTests(unittest.TestCase):
 
     def test_save_event_keeps_original_and_saved_copy(self):
         name = "hail_speed_20260308T001000Z.png"
-        original = self.plots / name
+        (self.plots / "2026-03-08").mkdir()
+        original = self.plots / "2026-03-08" / name
         original.write_bytes(b"original")
         with urlopen(self.base + "/") as response:
             page = response.read().decode()

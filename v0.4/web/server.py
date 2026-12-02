@@ -15,8 +15,8 @@ import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from live_data import LiveData
+from plot_paths import PLOT_NAME, find_plot, list_plots, plot_day
 
-PLOT_NAME = re.compile(r"hail_speed_\d{8}T\d{6}Z\.png")
 CSV_NAME = re.compile(r"\d{4}-\d{2}-\d{2}_hail_(?:speed|range)\.csv")
 
 
@@ -40,10 +40,7 @@ def radar_request(control_dir, request):
     return json.loads(response)
 
 
-def save_event(plot_dir, event_dir, name):
-    source = plot_dir / name
-    if source.is_symlink():
-        raise FileNotFoundError(name)
+def save_event(source, event_dir, name):
     with source.open("rb") as original:
         temp_name = None
         try:
@@ -117,11 +114,11 @@ small {{ display: block; margin: .3rem 0; }} button {{ margin: .6rem .5rem .6rem
                     if not PLOT_NAME.fullmatch(name):
                         self.send_error(400, "Invalid plot name")
                         return
-                    source = plot_dir / name
-                    if source.is_symlink() or not source.is_file():
+                    source = find_plot(plot_dir, name)
+                    if source is None:
                         self.send_error(404, "Plot not found")
                         return
-                    save_event(plot_dir, event_dir, name)
+                    save_event(source, event_dir, name)
                     self.send_response(303)
                     self.send_header("Location", "/hail-events")
                     self.end_headers()
@@ -275,7 +272,7 @@ aria-label="Live radar speed scatter plot"></canvas>
                 return
             if path == "/":
                 try:
-                    plots = files_in(plot_dir, PLOT_NAME)
+                    plots = list_plots(plot_dir)
                     csvs = files_in(csv_dir, CSV_NAME)
                     events = set(files_in(event_dir, PLOT_NAME))
                 except OSError as exc:
@@ -302,7 +299,7 @@ aria-label="Live radar speed scatter plot"></canvas>
                         for name in names
                     )
 
-                days = sorted({f"{name[11:15]}-{name[15:17]}-{name[17:19]}" for name in plots}, reverse=True)
+                days = sorted({plot_day(name) for name in plots}, reverse=True)
                 query = parse_qs(urlsplit(self.path).query)
                 requested = query.get("day", [])
                 if len(requested) > 1 or (requested and requested[0] not in days):
@@ -348,15 +345,17 @@ aria-label="Live radar speed scatter plot"></canvas>
                 return
             kind, name = parts[1:]
             if kind == "plots" and PLOT_NAME.fullmatch(name):
-                directory = plot_dir
+                file_path = find_plot(plot_dir, name)
+                if file_path is None:
+                    self.send_error(404)
+                    return
             elif kind == "events" and PLOT_NAME.fullmatch(name):
-                directory = event_dir
+                file_path = event_dir / name
             elif kind == "csv" and CSV_NAME.fullmatch(name):
-                directory = csv_dir
+                file_path = csv_dir / name
             else:
                 self.send_error(404)
                 return
-            file_path = directory / name
             try:
                 if file_path.is_symlink():
                     self.send_error(404)

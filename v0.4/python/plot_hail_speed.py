@@ -15,6 +15,7 @@ import pandas as pd
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 from scipy.stats import gengamma
+from plot_paths import find_plot, plot_day
 from radar_filters import (
     MAG_MAX_VALID, MAG_MIN_VALID, SPEED_MAX_VALID, SPEED_MIN_VALID, SPLIT_VELOCITY,
 )
@@ -158,7 +159,7 @@ def plot_window(data_dir: Path, out_dir: Path, end: pd.Timestamp):
         if not temperatures.empty and temperatures["Temperature"].notna().any():
             marker = "o" if temperatures["Temperature"].notna().sum() == 1 else None
             temp_ax.plot(temperatures["dt"], temperatures["Temperature"],
-                         color="red", linestyle="--", linewidth=1.5, marker=marker)
+                         color="red", linestyle="--", linewidth=0.5, alpha=0.5, marker=marker)
         else:
             temp_ax.set_yticks([])
             ax.text(0.99, 0.98, "Temperature unavailable", transform=ax.transAxes,
@@ -323,15 +324,30 @@ def plot_window(data_dir: Path, out_dir: Path, end: pd.Timestamp):
         cb_hail.set_ticks(cbar_ticks)
 
         # Save ------------------------------------------------------------------
-        out_path = out_dir / f"hail_speed_{we:%Y%m%dT%H%M%SZ}.png"
+        name = f"hail_speed_{we:%Y%m%dT%H%M%SZ}.png"
+        day_dir = out_dir / plot_day(name)
+        day_dir.mkdir(parents=True, exist_ok=True)
+        out_path = day_dir / name
         temp_path = out_path.with_suffix(".tmp")
+        saved = False
         try:
-            fig.savefig(temp_path, format="png", dpi=150, bbox_inches="tight")
-            os.replace(temp_path, out_path)
+            existing = find_plot(out_dir, name)
+            if existing is not None:
+                print(f"Keeping existing plot: {existing}", flush=True)
+            else:
+                fig.savefig(temp_path, format="png", dpi=150, bbox_inches="tight")
+                try:
+                    os.link(temp_path, out_path)
+                    saved = True
+                except FileExistsError:
+                    if out_path.is_symlink() or not out_path.is_file():
+                        raise
+                    print(f"Keeping existing plot: {out_path}", flush=True)
         finally:
             plt.close(fig)
             temp_path.unlink(missing_ok=True)
-        print(f"Saved: {out_path} ({len(chunk)} points)", flush=True)
+        if saved:
+            print(f"Saved: {out_path} ({len(chunk)} points)", flush=True)
 
 
 # ---------------------------------------------------------------------------

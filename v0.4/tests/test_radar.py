@@ -80,7 +80,7 @@ class PlotTests(unittest.TestCase):
             )
             with mock.patch.dict(os.environ, {"TEMPERATURE_DIR": str(root), "GPS_DIR": str(root)}), \
                  mock.patch.object(plot.plt.Figure, "savefig", autospec=True) as save, \
-                 mock.patch.object(plot.os, "replace"):
+                 mock.patch.object(plot.os, "link"):
                 plot.plot_window(root, root / "plots", end)
             fig = save.call_args.args[0]
             speed_ax, temp_ax = fig.axes[:2]
@@ -90,6 +90,8 @@ class PlotTests(unittest.TestCase):
             line = temp_ax.lines[0]
             self.assertEqual(line.get_color(), "red")
             self.assertEqual(line.get_linestyle(), "--")
+            self.assertEqual(line.get_linewidth(), 0.5)
+            self.assertEqual(line.get_alpha(), 0.5)
             self.assertEqual(list(line.get_ydata()[[0, 2]]), [2, 4])
             self.assertTrue(pd.isna(line.get_ydata()[1]))
             self.assertEqual(len(line.get_xdata()), 3)
@@ -101,7 +103,7 @@ class PlotTests(unittest.TestCase):
             root = Path(temp)
             with mock.patch.dict(os.environ, {"TEMPERATURE_DIR": str(root), "GPS_DIR": str(root)}), \
                  mock.patch.object(plot.plt.Figure, "savefig", autospec=True) as save, \
-                 mock.patch.object(plot.os, "replace"):
+                 mock.patch.object(plot.os, "link"):
                 plot.plot_window(root, root / "plots", end)
                 fig = save.call_args.args[0]
                 self.assertEqual(len(fig.axes[1].lines), 0)
@@ -140,12 +142,14 @@ class PlotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             plot.plot_window(root, root / "plots", end)
-            self.assertTrue((root / "plots/hail_speed_20260308T001000Z.png").is_file())
+            output = root / "plots/2026-03-08/hail_speed_20260308T001000Z.png"
+            self.assertTrue(output.is_file())
+            initial = output.read_bytes()
             (root / "2026-03-08_hail_speed.csv").write_text(
                 f"Time,Unit,Magnitude,Speed\n{(end - pd.Timedelta(minutes=1)).timestamp()},mps,8,10\n"
             )
             plot.plot_window(root, root / "plots", end)
-            self.assertGreater((root / "plots/hail_speed_20260308T001000Z.png").stat().st_size, 0)
+            self.assertEqual(output.read_bytes(), initial)
 
 
 class LoggerTests(unittest.TestCase):

@@ -12,7 +12,7 @@ v0.4/
   Dockerfile                 multi-stage image for all services
   docker-compose.yml         radar, plotter and web
   data/csv/                  daily raw speed and range CSVs (UTC)
-  data/plots/                timestamped 30-minute PNGs (UTC)
+  data/plots/YYYY-MM-DD/     timestamped 30-minute PNGs by end day (UTC)
   data/hail_events/          copies of selected plots
   data/imports/              legacy import manifest and quarantined rows
 ```
@@ -148,14 +148,15 @@ The logger appends to `data/csv/YYYY-MM-DD_hail_speed.csv` and
 restart. Headers are written only for new or empty files. The plotter reads
 today's and, across midnight, yesterday's speed CSV; it filters radar timestamps
 to the preceding 30 minutes and preserves the existing speed/magnitude filters.
-It produces a PNG immediately and then on each UTC 10-minute boundary. A plot
+it produces a PNG immediately and then on each UTC 10-minute boundary. A plot
 with zero measurements is still saved if there is no valid data. Hail gamma
 fitting is skipped when there are too few distinct measurements.
 Range messages containing multiple distances are saved as one CSV row per
 distance, sharing the radar timestamp and unit.
 
-Plots also show temperature as a red line on the right-hand axis and the latest
-valid GPS fix (with its UTC time), within the same 30-minute window. Missing
+Plots also show temperature as a thin, semi-transparent red dashed line on the
+right-hand axis and the latest valid GPS fix (with its UTC time), within the same
+30-minute window. This styling applies to newly generated plots. Missing
 data is labelled unavailable; old values are never carried forward. The plotter reads the systemd loggers'
 hourly files through read-only mounts from `/home/pi/temperature/data` and
 `/home/pi/gps/data`, without changing either service. Their filenames and
@@ -167,6 +168,10 @@ disk space and back up the `data` directory; both will grow indefinitely.
 Historical CSVs are not imported automatically or modified.
 If the radar's clock drifts, restart the radar service after confirming the host
 clock is correct to resynchronize it.
+
+Existing flat plots can be organized without regenerating or overwriting them:
+`docker run --rm -v "$PWD/data/plots:/data/plots" hail-radar-v03 python3 /app/organize_plots.py /data/plots`.
+The website can also read flat plots until they are moved.
 
 ### Importing legacy CSVs
 

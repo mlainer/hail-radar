@@ -21,7 +21,7 @@ This repository keeps every development stage side by side in its own directory.
 | **Language** | Python 3.7 | C++, Python (Flask) | C++ | C++, Python, JavaScript |
 | **Sensor access** | `pyserial`, `/dev/ttyAMA0` (or a port passed as argument) | termios, `/dev/serial0` (mapped from `/dev/ttyAMA0`) | termios, `/dev/serial0` | termios, `/dev/serial0` (configurable host device) |
 | **Data format** | Plain-text reports parsed in Python; MQTT messages recorded as-is | JSON (`OJ`) from the sensor | JSON (`OJ`) from the sensor | JSON (`OJ`) from the sensor |
-| **Storage** | SQLite (`MQTT_log.db`) via MQTT | MariaDB (or CSV with the alternate logger) | CSV files | Daily UTC CSVs and timestamped PNG plots |
+| **Storage** | SQLite (`MQTT_log.db`) via MQTT | MariaDB (or CSV with the alternate logger) | CSV files | Daily UTC CSVs and PNG plots grouped by day |
 | **Transport** | MQTT (remote broker) | Direct to database | None, local files only | Local files and offline HTTP |
 | **Deployment** | Docker Compose (2 services) | Docker Compose (5 services) | `make` or a single Dockerfile | Docker Compose (radar, plotter, web) |
 | **Web UI** | None | Live max-speed display, temperature chart | None | Live scatter, day-based archives, hail events, CSV downloads and radar settings |

@@ -10,9 +10,32 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 import import_history as history
+from organize_plots import organize
 
 
 class HistoryTests(unittest.TestCase):
+    def test_organize_moves_files_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = root / "hail_speed_20260307T235000Z.png"
+            second = root / "hail_speed_20260308T001000Z.png"
+            first.write_bytes(b"first")
+            second.write_bytes(b"second")
+            day = root / "2026-03-08"
+            day.mkdir()
+            conflict = day / second.name
+            conflict.write_bytes(b"keep")
+            with self.assertRaises(FileExistsError):
+                organize(root)
+            self.assertEqual(first.read_bytes(), b"first")
+            self.assertEqual(second.read_bytes(), b"second")
+            self.assertEqual(conflict.read_bytes(), b"keep")
+            conflict.unlink()
+            self.assertEqual(organize(root), 2)
+            self.assertEqual((root / "2026-03-07" / first.name).read_bytes(), b"first")
+            self.assertEqual((day / second.name).read_bytes(), b"second")
+            self.assertEqual(organize(root), 0)
+
     def test_import_sorts_by_utc_day_quarantines_and_never_overwrites(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -30,7 +53,9 @@ class HistoryTests(unittest.TestCase):
             )
 
             def fake_plot(csv_dir, plot_dir, timestamp):
-                (plot_dir / f"hail_speed_{timestamp:%Y%m%dT%H%M%SZ}.png").write_bytes(b"plot")
+                day = plot_dir / f"{timestamp:%Y-%m-%d}"
+                day.mkdir(exist_ok=True)
+                (day / f"hail_speed_{timestamp:%Y%m%dT%H%M%SZ}.png").write_bytes(b"plot")
 
             with mock.patch.object(history, "plot_window", side_effect=fake_plot):
                 history.import_history(source, data, end + 10000)
@@ -46,7 +71,7 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(len(quarantined), 2)
             self.assertIn("timestamp", quarantined[0]["reason"])
             self.assertEqual(quarantined[1]["row"], ["\0\0\0"])
-            self.assertEqual(len(list((data / "plots").glob("*.png"))), 4)
+            self.assertEqual(len(list((data / "plots").glob("*/*.png"))), 4)
             conflict = data / "csv/2026-03-07_hail_speed.csv"
             conflict.write_bytes(b"do not replace")
             with self.assertRaises(FileExistsError):
@@ -68,7 +93,9 @@ class HistoryTests(unittest.TestCase):
             existing.write_bytes(b"existing")
 
             def fake_plot(csv_dir, plot_dir, end):
-                (plot_dir / f"hail_speed_{end:%Y%m%dT%H%M%SZ}.png").write_bytes(b"generated")
+                day = plot_dir / f"{end:%Y-%m-%d}"
+                day.mkdir(exist_ok=True)
+                (day / f"hail_speed_{end:%Y%m%dT%H%M%SZ}.png").write_bytes(b"generated")
 
             with mock.patch.object(history, "plot_window", side_effect=fake_plot):
                 history.import_history(source, data, timestamp + 10000)
