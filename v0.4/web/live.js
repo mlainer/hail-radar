@@ -54,6 +54,15 @@ function draw(data) {
     ctx.beginPath();
     ctx.rect(left, top, right - left, bottom - top);
     ctx.clip();
+    ctx.save();
+    ctx.strokeStyle = "black";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(left, y(data.split_velocity));
+    ctx.lineTo(right, y(data.split_velocity));
+    ctx.stroke();
+    ctx.restore();
     for (const [timestamp, speed, magnitude] of data.points) {
         const strength = Math.max(0, Math.min(1, (magnitude - 5) / 60));
         if (speed < data.split_velocity) {

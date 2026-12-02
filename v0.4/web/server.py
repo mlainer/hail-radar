@@ -160,7 +160,7 @@ small {{ display: block; margin: .3rem 0; }} button {{ margin: .6rem .5rem .6rem
 <p id="live-status" role="status">Connecting to live data…</p>
 <canvas id="live-chart" style="width:100%;height:420px;display:block"
 aria-label="Live radar speed scatter plot"></canvas>
-<p>Rain: cyan to magenta. Hail: purple to yellow. Brighter colours indicate stronger radar magnitude.</p>
+<p>Rain: cyan to magenta. Hail: purple to yellow. The black dashed line marks their 10 m/s boundary. Brighter colours indicate stronger radar magnitude.</p>
 <p>The live scatter uses the archived plot’s speed and magnitude filters. No detections may mean no objects were detected; it does not confirm the radar is connected. The detailed PNG remains saved every ten minutes.</p>
 <noscript>JavaScript must be enabled to show the live chart.</noscript>
 <script src="/live.js" defer></script>"""
