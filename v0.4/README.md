@@ -14,6 +14,7 @@ v0.4/
   data/csv/                  daily raw speed and range CSVs (UTC)
   data/plots/                timestamped 30-minute PNGs (UTC)
   data/hail_events/          copies of selected plots
+  data/imports/              legacy import manifest and quarantined rows
 ```
 
 ## Field Wi-Fi and local browser
@@ -163,9 +164,35 @@ coordinates are included in the archived PNGs; protect them accordingly.
 
 Raw CSVs and timestamped plots are **never automatically deleted**. Monitor
 disk space and back up the `data` directory; both will grow indefinitely.
-Historical CSVs in the old `../data` directory are not imported or modified.
+Historical CSVs are not imported automatically or modified.
 If the radar's clock drifts, restart the radar service after confirming the host
 clock is correct to resynchronize it.
+
+### Importing legacy CSVs
+
+The optional importer reads legacy `YYYYMMDD_HHMMSS_hail_*.csv` files without
+changing them. It groups valid readings by their recorded UTC day, quarantines
+malformed rows and implausible timestamps in `data/imports/legacy_quarantine.jsonl`,
+and records source hashes and counts in `data/imports/legacy_manifest.json`.
+It creates 30-minute plots at ten-minute UTC boundaries from each session's
+first reading through 30 minutes after its last, including gaps. Header-only
+files have no timestamps and cannot define a session. Existing plots are never
+replaced; existing daily CSVs or reports that differ cause the import to stop
+instead of overwriting them.
+
+Build the image first, then from `v0.4` run:
+
+```sh
+docker run --rm \
+  -v /path/to/legacy/data:/history:ro \
+  -v "$PWD/data:/data" \
+  -v /home/pi/temperature/data:/sources/temperature:ro \
+  -v /home/pi/gps/data:/sources/gps:ro \
+  hail-radar-v03 python3 /app/import_history.py /history /data
+```
+
+Replace `/path/to/legacy/data` with an absolute path. The import can be rerun
+to resume missing plots if the inputs and generated CSVs remain unchanged.
 
 The bind-mounted data directories are created by Compose and are excluded from
 Git and the Docker build context. If permissions prevent writing, correct them

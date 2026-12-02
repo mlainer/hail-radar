@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=build /build/hail-radar /usr/local/bin/hail-radar
 COPY python/plot_hail_speed.py /app/plot_hail_speed.py
 COPY python/radar_filters.py /app/radar_filters.py
+COPY python/import_history.py /app/import_history.py
 COPY web/server.py /app/server.py
 COPY web/live_data.py /app/live_data.py
 COPY web/live.js /app/live.js
